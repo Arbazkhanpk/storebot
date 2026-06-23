@@ -530,3 +530,169 @@ async def remove_stock(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("Usage: /removestock 1")
 
 async def remove_preorder(update: Update, context: ContextTypes.DEFAULT_
+                          TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    if not context.args:
+        await update.message.reply_text("Usage: /removepreorder 1")
+        return
+    try:
+        idx = int(context.args[0]) - 1
+        preorders = load_file(PREORDER_FILE)
+        if 0 <= idx < len(preorders):
+            removed = preorders.pop(idx)
+            save_file(PREORDER_FILE, preorders)
+            await update.message.reply_text(f"✅ Removed: {removed['name']}")
+        else:
+            await update.message.reply_text("❌ Invalid number!")
+    except:
+        await update.message.reply_text("Usage: /removepreorder 1")
+
+async def clear_stock(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    save_file(STOCK_FILE, [])
+    await update.message.reply_text("✅ All stock cleared!")
+
+async def clear_preorder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    save_file(PREORDER_FILE, [])
+    await update.message.reply_text("✅ All pre-orders cleared!")
+
+async def broadcast(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    if not context.args:
+        await update.message.reply_text(t(uid, "broadcast_usage"))
+        return
+    msg = " ".join(context.args)
+    count = 0
+    for u in all_users:
+        try:
+            await context.bot.send_message(chat_id=u, text=f"📢 *Broadcast:*\n\n{msg}", parse_mode='Markdown')
+            count += 1
+        except:
+            pass
+    await update.message.reply_text(t(uid, "broadcast_sent").format(count=count))
+
+async def users_count(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    await update.message.reply_text(t(uid, "users_count").format(count=len(all_users)))
+
+async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    stock = load_file(STOCK_FILE)
+    preorders = load_file(PREORDER_FILE)
+    await update.message.reply_text(
+        f"⚙️ *Admin Panel*\n\n"
+        f"📦 Stock: {len(stock)}\n"
+        f"🔖 Pre-orders: {len(preorders)}\n"
+        f"👥 Users: {len(all_users)}\n\n"
+        f"*Commands:*\n"
+        f"/addstock\n/addpreorder\n/liststock\n/listpreorder\n"
+        f"/removestock 1\n/removepreorder 1\n"
+        f"/clearstock\n/clearpreorder\n"
+        f"/broadcast message\n/users",
+        parse_mode='Markdown'
+    )
+
+async def list_stock(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    stock = load_file(STOCK_FILE)
+    if not stock:
+        await update.message.reply_text("📦 Stock is empty!")
+        return
+    msg = "📦 *Stock List:*\n\n"
+    for i, item in enumerate(stock):
+        msg += f"{i+1}. {item['name']} — {item['price']}\n"
+    msg += "\nRemove: /removestock 1"
+    await update.message.reply_text(msg, parse_mode='Markdown')
+
+async def list_preorder(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    uid = update.effective_user.id
+    if uid != ADMIN_ID:
+        await update.message.reply_text(t(uid, "admin_only"))
+        return
+    preorders = load_file(PREORDER_FILE)
+    if not preorders:
+        await update.message.reply_text("🔖 Pre-order list is empty!")
+        return
+    msg = "🔖 *Pre-Order List:*\n\n"
+    for i, item in enumerate(preorders):
+        msg += f"{i+1}. {item['name']} — {item['price']}\n"
+    msg += "\nRemove: /removepreorder 1"
+    await update.message.reply_text(msg, parse_mode='Markdown')
+
+def main():
+    app = Application.builder().token(BOT_TOKEN).build()
+
+    stock_conv = ConversationHandler(
+        entry_points=[CommandHandler("addstock", addstock_start)],
+        states={
+            STOCK_IMAGE: [
+                MessageHandler(filters.PHOTO, stock_image),
+                CommandHandler("skip", stock_skip_image),
+            ],
+            STOCK_NAME: [MessageHandler(filters.TEXT & ~filters.COMMAND, stock_name)],
+            STOCK_PRICE: [MessageHandler(filters.TEXT & ~filters.COMMAND, stock_price)],
+            STOCK_DESC: [MessageHandler(filters.TEXT & ~filters.COMMAND, stock_desc)],
+            STOCK_QTY: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, stock_qty),
+                CommandHandler("skip", stock_skip_qty),
+            ],
+        },
+        fallbacks=[CommandHandler("cancel", cancel)],
+    )
+
+    preorder_conv = ConversationHandler(
+        entry_points=[CommandHandler("addpreorder", addpreorder_start)],
+        states={
+            PRE_IMAGE: [
+                MessageHandler(filters.PHOTO, pre_image),
+                CommandHandler("skip", pre_skip_image),
+            ],
+            PRE_NAME: [MessageHandler(filters.TEXT & ~filters.COMMAND, pre_name)],
+            PRE_PRICE: [MessageHandler(filters.TEXT & ~filters.COMMAND, pre_price)],
+            PRE_DESC: [MessageHandler(filters.TEXT & ~filters.COMMAND, pre_desc)],
+        },
+        fallbacks=[CommandHandler("cancel", cancel)],
+    )
+
+    app.add_handler(CommandHandler("start", start))
+    app.add_handler(CommandHandler("admin", admin_panel))
+    app.add_handler(CommandHandler("broadcast", broadcast))
+    app.add_handler(CommandHandler("users", users_count))
+    app.add_handler(CommandHandler("liststock", list_stock))
+    app.add_handler(CommandHandler("listpreorder", list_preorder))
+    app.add_handler(CommandHandler("removestock", remove_stock))
+    app.add_handler(CommandHandler("removepreorder", remove_preorder))
+    app.add_handler(CommandHandler("clearstock", clear_stock))
+    app.add_handler(CommandHandler("clearpreorder", clear_preorder))
+    app.add_handler(stock_conv)
+    app.add_handler(preorder_conv)
+    app.add_handler(CallbackQueryHandler(button_handler))
+    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
+
+    print("🤖 Bot is running...")
+    app.run_polling()
+
+if __name__ == "__main__":
+    main()
